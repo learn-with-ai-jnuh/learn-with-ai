@@ -2,71 +2,301 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>학습 보조 AI 서비스</title>
     <style>
-        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { font-family: "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; line-height: 1.6; color: #222; word-break: keep-all; overflow-wrap: anywhere; }
+        h1 { font-size: 1.6rem; }
+        h2 { font-size: 1.2rem; margin: 0 0 4px; }
         .box { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; border-radius: 8px; }
-        select, button, textarea { width: 100%; padding: 10px; margin-top: 10px; }
-        #result { background: #f9f9f9; padding: 15px; white-space: pre-wrap; }
+        .desc { color: #555; margin: 0 0 12px; }
+        label { display: block; margin-top: 12px; font-weight: bold; }
+        select, input, textarea { width: 100%; padding: 10px; margin-top: 4px; font: inherit; border: 1px solid #999; border-radius: 6px; }
+        button { padding: 10px 16px; margin-top: 12px; font: inherit; border: 1px solid #2457c5; border-radius: 6px; background: #2457c5; color: #fff; cursor: pointer; }
+        button.sub { background: #fff; color: #2457c5; }
+        button:disabled { opacity: .5; cursor: default; }
+
+        #tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 20px; }
+        #tabs button { margin: 0; padding: 10px 4px; background: #fff; color: #2457c5; }
+        #tabs button[aria-pressed="true"] { background: #2457c5; color: #fff; }
+        @media (max-width: 500px) { #tabs { grid-template-columns: repeat(2, 1fr); } }
+
+        #status:empty { display: none; }
+        #status { padding: 12px; margin-bottom: 20px; border-radius: 8px; background: #eef3ff; }
+        #status.error { background: #fdecec; color: #a11; }
+
+        .message { padding: 10px 14px; margin: 10px 0; border-radius: 10px; white-space: pre-wrap; background: #f1f1f1; margin-right: 15%; }
+        .message.user { background: #dce7ff; margin-right: 0; margin-left: 15%; }
+        .card { background: #f9f9f9; padding: 12px 15px; margin-top: 12px; border-radius: 8px; white-space: pre-wrap; }
+
+        .question { margin-top: 20px; }
+        .question p { margin: 0; white-space: pre-wrap; }
+        .choice { display: block; width: 100%; margin-top: 8px; text-align: left; background: #fff; color: #222; border-color: #999; }
+        .choice:disabled { opacity: 1; }
+        .choice.correct { background: #dff5e3; border-color: #2a8a3e; }
+        .choice.wrong { background: #fdecec; border-color: #c33; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; vertical-align: top; }
+        td:first-child { white-space: nowrap; }
     </style>
 </head>
 <body>
 
     <h1>🧠 AI 학습 보조 플래너</h1>
 
-    <div class="box">
-        <h3>1. 원하는 기능을 선택하세요</h3>
-        <select id="function-select">
-            <option value="explain">문제 해설 (사고 과정 교정형)</option>
-            <option value="quiz">개념 퀴즈 생성</option>
-            <option value="method">맞춤형 공부법 추천</option>
-            <option value="hint">개념 접근 및 힌트</option>
-        </select>
+    <nav id="tabs">
+        <button data-tab="explain">문제 해설</button>
+        <button data-tab="quiz">개념 퀴즈</button>
+        <button data-tab="hint">단계별 힌트</button>
+        <button data-tab="method">공부 계획</button>
+    </nav>
 
-        <h3>2. 내용을 입력해주세요</h3>
-        <textarea id="user-input" rows="5" placeholder="질문이나 문제를 입력하세요..."></textarea>
-        
-        <button id="send-button" onclick="sendToAI()">AI에게 요청하기</button>
-    </div>
+    <div id="status" role="status"></div>
 
-    <div class="box">
-        <h3>3. AI의 답변 결과</h3>
-        <div id="result">여기에 AI의 답변이 출력됩니다.</div>
-    </div>
+    <!-- 기능 1: 문제 해설 -->
+    <section class="box" id="explain">
+        <h2>문제 해설</h2>
+        <p class="desc">정답 대신 질문으로 생각의 흐름을 잡아줘요. AI가 물어보면 이어서 답해보세요.</p>
+        <div id="chat"></div>
+        <form id="explain-form">
+            <label for="explain-input" id="explain-label">모르는 문제</label>
+            <textarea id="explain-input" rows="4" required></textarea>
+            <button>보내기</button>
+            <button type="button" class="sub" id="explain-reset" hidden>새 문제 시작</button>
+        </form>
+    </section>
+
+    <!-- 기능 2: 퀴즈 -->
+    <section class="box" id="quiz">
+        <h2>개념 퀴즈</h2>
+        <p class="desc">답을 고르면 바로 채점하고 해설을 보여줘요.</p>
+        <form id="quiz-form">
+            <label for="quiz-topic">단원이나 공부한 내용</label>
+            <textarea id="quiz-topic" rows="4" required placeholder="예: 중3 이차방정식"></textarea>
+            <label for="quiz-count">문제 수</label>
+            <select id="quiz-count">
+                <option value="3">3문제</option>
+                <option value="5" selected>5문제</option>
+                <option value="10">10문제</option>
+            </select>
+            <button>퀴즈 만들기</button>
+        </form>
+        <div id="quiz-result"></div>
+        <div id="quiz-score" class="card" role="status" hidden></div>
+    </section>
+
+    <!-- 기능 4: 힌트 -->
+    <section class="box" id="hint">
+        <h2>단계별 힌트</h2>
+        <p class="desc">핵심 개념 → 접근 방향 → 풀이 첫 단계 순서로 힌트를 줘요. 정답은 알려주지 않아요.</p>
+        <form id="hint-form">
+            <label for="hint-problem">문제</label>
+            <textarea id="hint-problem" rows="4" required></textarea>
+            <button>첫 번째 힌트 보기</button>
+        </form>
+        <div id="hint-result"></div>
+        <button id="hint-more" hidden>힌트 더 보기</button>
+    </section>
+
+    <!-- 기능 3: 공부 계획 -->
+    <section class="box" id="method">
+        <h2>맞춤 공부 계획</h2>
+        <p class="desc">지금 상황을 진단하고 시험일까지의 계획표를 만들어줘요.</p>
+        <form id="method-form">
+            <label for="method-subject">과목</label>
+            <input id="method-subject" required placeholder="예: 수학">
+            <label for="method-date">시험일</label>
+            <input id="method-date" type="date" required>
+            <label for="method-hours">하루 공부 시간</label>
+            <input id="method-hours" type="number" min="0.5" max="16" step="0.5" value="2" required>
+            <label for="method-concern">지금 상황이나 고민</label>
+            <textarea id="method-concern" rows="4" required placeholder="예: 개념은 아는데 응용 문제를 못 풀어요"></textarea>
+            <button>계획 만들기</button>
+        </form>
+        <div id="method-result"></div>
+    </section>
 
     <script>
-        async function sendToAI() {
-            const func = document.getElementById('function-select').value;
-            const text = document.getElementById('user-input').value;
-            const resultDiv = document.getElementById('result');
-            const button = document.getElementById('send-button');
+        const $ = (id) => document.getElementById(id);
 
-            if (!text.trim()) {
-                resultDiv.innerText = "내용을 입력해주세요.";
-                return;
-            }
+        // ---------- 공통 ----------
+        function showTab(name) {
+            document.querySelectorAll('section').forEach((s) => { s.hidden = s.id !== name; });
+            document.querySelectorAll('#tabs button').forEach((b) => {
+                b.setAttribute('aria-pressed', b.dataset.tab === name);
+            });
+            setStatus('');
+        }
 
-            button.disabled = true; // 답변이 오기 전에 여러 번 눌리는 것 방지
+        function setStatus(text, isError = false) {
+            $('status').textContent = text;
+            $('status').className = isError ? 'error' : '';
+        }
 
-            resultDiv.innerText = "AI가 생각하고 있습니다... 잠시만 기다려주세요.";
+        // 글자는 항상 textContent로 넣는다. (AI 답변에 HTML이 섞여도 실행되지 않음)
+        function addElement(parent, tag, text = '', className = '') {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            element.className = className;
+            parent.append(element);
+            return element;
+        }
 
-            // 백엔드 서버(파이썬)로 데이터 전송
+        // 서버에 요청한다. 성공하면 결과를, 실패하면 오류를 보여주고 null을 돌려준다.
+        async function callAI(url, body) {
+            // 답변을 기다리는 동안 다른 요청이나 탭 이동을 막는다.
+            const buttons = [...document.querySelectorAll('button:not(:disabled)')];
+            buttons.forEach((b) => { b.disabled = true; });
+            setStatus('AI가 생각하고 있습니다... 잠시만 기다려주세요.');
             try {
-                const response = await fetch('/api/chat', {
+                const response = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ function: func, input: text })
+                    body: JSON.stringify(body),
                 });
                 const data = await response.json();
-                
-                // 백엔드에서 받은 답변을 화면에 표시
-                resultDiv.innerText = data.reply;
+                setStatus(response.ok ? '' : data.error, !response.ok);
+                return response.ok ? data : null;
             } catch (error) {
-                resultDiv.innerText = "오류가 발생했습니다. 서버를 확인해주세요.";
+                setStatus('오류가 발생했습니다. 서버를 확인해주세요.', true);
+                return null;
             } finally {
-                button.disabled = false;
+                buttons.forEach((b) => { b.disabled = false; });
             }
         }
+
+        document.querySelectorAll('#tabs button').forEach((b) => {
+            b.addEventListener('click', () => showTab(b.dataset.tab));
+        });
+
+        // ---------- 기능 1: 문제 해설 ----------
+        let messages = []; // 지금까지의 대화
+
+        function drawChat() {
+            $('chat').replaceChildren();
+            messages.forEach((m) => addElement($('chat'), 'div', m.text, `message ${m.role}`));
+            $('explain-label').textContent = messages.length ? '내 답변' : '모르는 문제';
+            $('explain-reset').hidden = messages.length === 0;
+        }
+
+        $('explain-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const text = $('explain-input').value.trim();
+            if (!text) return setStatus('내용을 입력해주세요.', true);
+
+            messages.push({ role: 'user', text });
+            $('explain-input').value = '';
+            drawChat();
+            const data = await callAI('/api/explain', { messages });
+            if (data) {
+                messages.push({ role: 'ai', text: data.reply });
+            } else {
+                messages.pop(); // 실패하면 쓴 글을 입력칸에 되돌려준다.
+                $('explain-input').value = text;
+            }
+            drawChat();
+            $('explain-input').focus();
+        });
+
+        $('explain-reset').addEventListener('click', () => {
+            messages = [];
+            $('explain-input').value = '';
+            setStatus('');
+            drawChat();
+        });
+
+        // ---------- 기능 2: 퀴즈 ----------
+        $('quiz-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const data = await callAI('/api/quiz', {
+                topic: $('quiz-topic').value,
+                count: Number($('quiz-count').value),
+            });
+            if (data) drawQuiz(data.questions);
+        });
+
+        function drawQuiz(questions) {
+            let answered = 0;
+            let score = 0;
+            $('quiz-result').replaceChildren();
+            $('quiz-score').hidden = true;
+
+            questions.forEach((q, number) => {
+                const box = addElement($('quiz-result'), 'div', '', 'question');
+                addElement(box, 'p', `${number + 1}. [${q.level}] ${q.question}`);
+                const choices = q.choices.map((text, i) => addElement(box, 'button', `${i + 1}) ${text}`, 'choice'));
+
+                choices.forEach((button, picked) => button.addEventListener('click', () => {
+                    const isCorrect = picked === q.answer;
+                    choices.forEach((c) => { c.disabled = true; });
+                    choices[q.answer].classList.add('correct');
+                    if (!isCorrect) button.classList.add('wrong');
+                    const result = isCorrect ? '⭕ 정답!' : `❌ 오답. 정답은 ${q.answer + 1}번`;
+                    addElement(box, 'div', `${result}\n${q.explanation}`, 'card').setAttribute('role', 'status');
+
+                    answered += 1;
+                    if (isCorrect) score += 1;
+                    if (answered === questions.length) {
+                        $('quiz-score').textContent = `다 풀었어요! ${questions.length}문제 중 ${score}문제를 맞혔습니다.`;
+                        $('quiz-score').hidden = false;
+                    }
+                }));
+            });
+        }
+
+        // ---------- 기능 4: 단계별 힌트 ----------
+        let hintProblem = '';
+        let hints = []; // 지금까지 받은 힌트
+
+        async function getHint(problem, previousHints) {
+            const data = await callAI('/api/hint', { problem, hints: previousHints });
+            if (!data) return;
+            hintProblem = problem;
+            hints = [...previousHints, data.hint];
+            $('hint-result').replaceChildren();
+            hints.forEach((h, i) => addElement($('hint-result'), 'div', `💡 ${i + 1}단계 힌트\n${h}`, 'card'));
+            $('hint-more').hidden = data.is_last;
+        }
+
+        $('hint-form').addEventListener('submit', (event) => {
+            event.preventDefault();
+            getHint($('hint-problem').value, []);
+        });
+        $('hint-more').addEventListener('click', () => getHint(hintProblem, hints));
+
+        // ---------- 기능 3: 공부 계획 ----------
+        $('method-form').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const data = await callAI('/api/method', {
+                subject: $('method-subject').value,
+                exam_date: $('method-date').value,
+                hours: Number($('method-hours').value),
+                concern: $('method-concern').value,
+            });
+            if (!data) return;
+
+            const result = $('method-result');
+            result.replaceChildren();
+            addElement(result, 'div', `📅 시험까지 D-${data.days_left}\n${data.diagnosis}`, 'card');
+            addElement(result, 'h3', '추천 공부법');
+            const list = addElement(result, 'ul');
+            data.methods.forEach((m) => addElement(list, 'li', m));
+            addElement(result, 'h3', '계획표');
+            const table = addElement(result, 'table');
+            const head = addElement(table, 'tr');
+            addElement(head, 'th', '기간');
+            addElement(head, 'th', '할 일');
+            data.plan.forEach((row) => {
+                const tr = addElement(table, 'tr');
+                addElement(tr, 'td', row.period);
+                addElement(tr, 'td', row.task);
+            });
+        });
+
+        showTab('explain');
     </script>
 </body>
 </html>
