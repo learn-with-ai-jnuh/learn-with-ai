@@ -1,59 +1,57 @@
-from flask import Flask, render_template, request, jsonify
-from google import genai 
-import requests
+from dotenv import load_dotenv
+
+load_dotenv()  # .env의 API 키를 읽는다. 아래 import보다 먼저 실행되어야 한다.
+
+from flask import Flask, jsonify, redirect, render_template, request, url_for
+
+from ai import ServiceError, ask_ai, get_user_input
+from hint import hint_bp
+from quiz import quiz_bp
+from study_method import method_bp
 
 app = Flask(__name__)
+app.register_blueprint(hint_bp)
+app.register_blueprint(quiz_bp)
+app.register_blueprint(method_bp)
+
+# 화면에서 선택한 기능 -> 실행할 함수 ("블루프린트이름.함수이름")
+FUNCTIONS = {
+    "explain": "explain",
+    "quiz": "quiz.quiz",
+    "method": "method.method",
+    "hint": "hint.hint",
+}
+
 
 @app.route('/')
 def index():
     return render_template('index.html')
 
-# 화면에서 버튼 누르면 실행되는 통로
+
+# 화면에서 버튼 누르면 실행되는 통로. 선택한 기능의 주소로 넘겨준다.
 @app.route('/api/chat', methods=['POST'])
 def chat():
-    data = requests.json
-    selected_function = data.get('function') # 화면에서 선택한 기능 (explain, quiz 등)
-    user_input = data.get('input')           # 사용자가 입력한 질문 내용
+    data = request.get_json(silent=True)
+    selected_function = data.get('function') if isinstance(data, dict) else None
+    if not isinstance(selected_function, str) or selected_function not in FUNCTIONS:
+        raise ServiceError("기능을 올바르게 선택해주세요.", 400)
 
-    # 채워야 할 구역(선택한 기능에 따라 프롬프트 다르게 주기)
-    if selected_function == "explain":
-        # [기능 1: 문제 해설] - 바로 답 안 주고 되묻기 기획 반영
-        prompt = f"학생의 생각 과정을 고정해주는 과외 선생님처럼 말해줘. 바로 정답을 말해주지말고 생각의 흐름을 따라갈 수 있게 해줘. 질문: {user_input}"
-        ai_reply = f"이 문제 풀 때 무슨 생각부터 했어? 이 문제에서 막힌 이유를 설명해봐 "
-        # 여기에 gpt api 코드 넣어서 프롬프트 입력받고 출력하기
-        client = genai.Client()
-        interaction = client.interactions.create(
-            model="gemini-4-carbon",
-            input=prompt
-        )
-
-        print (interaction.output_text)
+    # 307이어야 POST와 입력 내용이 그대로 전달된다. (기본값 302는 GET으로 바뀌어 내용이 사라짐)
+    return redirect(url_for(FUNCTIONS[selected_function]), code=307)
 
 
-    elif selected_function == "quiz":
-        # [기능 2: 퀴즈 생성]
-        prompt = f"다음 내용을 바탕으로 중고등학생용 퀴즈를 만들어줘: {user_input}"
-        
+# [기능 1: 문제 해설] - 바로 답 안 주고 되묻기 기획 반영
+@app.route('/api/explain', methods=['POST'])
+def explain():
+    user_input = get_user_input()
+    prompt = f"학생의 생각 과정을 교정해주는 과외 선생님처럼 말해줘. 바로 정답을 말해주지 말고, 무슨 생각부터 했는지 어디서 막혔는지 되물으면서 생각의 흐름을 따라갈 수 있게 해줘. 질문: {user_input}"
+    return jsonify({"reply": ask_ai(prompt)})
 
-    elif selected_function == "method": 
-        # [기능 3: 공부법 추천]
-        prompt = f"다음 과목이나 상황에 맞는 효과적인 공부법을 추천해줘: {user_input}"
-        # 페이지 redirect
-        
 
-    elif selected_function == "hint":
-        # [기능 4: 개념접근 및 힌트]
-        prompt = f"정답을 주지 말고 문제를 풀 수 있는 핵심 개념과 힌트만 줘: {user_input}"
-        
+@app.errorhandler(ServiceError)
+def handle_service_error(error):
+    return jsonify({"reply": error.message}), error.status
 
-    else:
-        prompt = user_input
-        ai_reply = "기능을 올바르게 선택해주세요."
-
-    # 
-    # ai_reply = 실제_AI_API_호출함수(prompt)
-
-    return jsonify({"reply": ai_reply})
 
 if __name__ == '__main__':
     app.run(debug=True)

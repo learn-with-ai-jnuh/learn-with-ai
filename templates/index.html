@@ -26,7 +26,7 @@
         <h3>2. 내용을 입력해주세요</h3>
         <textarea id="user-input" rows="5" placeholder="질문이나 문제를 입력하세요..."></textarea>
         
-        <button onclick="sendToAI()">AI에게 요청하기</button>
+        <button id="send-button" onclick="sendToAI()">AI에게 요청하기</button>
     </div>
 
     <div class="box">
@@ -39,6 +39,14 @@
             const func = document.getElementById('function-select').value;
             const text = document.getElementById('user-input').value;
             const resultDiv = document.getElementById('result');
+            const button = document.getElementById('send-button');
+
+            if (!text.trim()) {
+                resultDiv.innerText = "내용을 입력해주세요.";
+                return;
+            }
+
+            button.disabled = true; // 답변이 오기 전에 여러 번 눌리는 것 방지
 
             resultDiv.innerText = "AI가 생각하고 있습니다... 잠시만 기다려주세요.";
 
@@ -55,6 +63,8 @@
                 resultDiv.innerText = data.reply;
             } catch (error) {
                 resultDiv.innerText = "오류가 발생했습니다. 서버를 확인해주세요.";
+            } finally {
+                button.disabled = false;
             }
         }
     </script>
