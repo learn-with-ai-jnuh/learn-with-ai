@@ -1,15 +1,13 @@
-from flask import Flask
-from google import genai
-import requests
+from flask import Blueprint, jsonify
 
-# Initialize the Flask application
-app = Flask(__name__)
+from ai import ask_ai, get_user_input
 
-# Define the route for the home page
-@app.route('/hint')
-def home():
-    return "Hello, World! Welcome to my Flask app."
+quiz_bp = Blueprint("quiz", __name__)
 
-# Start the local development server
-if __name__ == '__main__':
-    app.run(debug=True)
+
+# [기능 2: 퀴즈 생성]
+@quiz_bp.route("/api/quiz", methods=["POST"])
+def quiz():
+    user_input = get_user_input()
+    prompt = f"다음 내용을 바탕으로 하~상 난이도 골고루 간단한 퀴즈를 만들어줘. 내용(또는 단원): {user_input}"
+    return jsonify({"reply": ask_ai(prompt)})
