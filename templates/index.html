@@ -29,6 +29,8 @@
 
         .message { padding: 10px 14px; margin: 10px 0; border-radius: 10px; white-space: pre-wrap; background: #f1f1f1; margin-right: 15%; }
         .message.user { background: #dce7ff; margin-right: 0; margin-left: 15%; }
+        .message img { display: block; max-width: 100%; max-height: 300px; margin-top: 8px; border-radius: 6px; }
+        .preview img { display: block; max-height: 160px; max-width: 100%; margin-top: 8px; border-radius: 6px; }
         .card { background: #f9f9f9; padding: 12px 15px; margin-top: 12px; border-radius: 8px; white-space: pre-wrap; }
 
         .question { margin-top: 20px; }
@@ -40,7 +42,9 @@
 
         table { width: 100%; border-collapse: collapse; margin-top: 8px; }
         th, td { border: 1px solid #ccc; padding: 8px; text-align: left; vertical-align: top; }
-        td:first-child { white-space: nowrap; }
+        td:nth-child(2) { white-space: nowrap; }
+        td input { width: 20px; height: 20px; margin: 2px; }
+        tr.done td { color: #666; text-decoration: line-through; }
     </style>
 </head>
 <body>
@@ -59,11 +63,17 @@
     <!-- 기능 1: 문제 해설 -->
     <section class="box" id="explain">
         <h2>문제 해설</h2>
-        <p class="desc">정답 대신 질문으로 생각의 흐름을 잡아줘요. AI가 물어보면 이어서 답해보세요.</p>
+        <p class="desc">정답 대신 질문으로 생각의 흐름을 잡아줘요. AI가 물어보면 이어서 답해보세요. 풀던 종이를 찍어 올려도 돼요.</p>
         <div id="chat"></div>
         <form id="explain-form">
             <label for="explain-input" id="explain-label">모르는 문제</label>
-            <textarea id="explain-input" rows="4" required></textarea>
+            <textarea id="explain-input" rows="4"></textarea>
+            <label for="explain-photo">사진 (선택)</label>
+            <input id="explain-photo" type="file" accept="image/*">
+            <div class="preview" id="explain-preview" hidden>
+                <img alt="첨부한 사진">
+                <button type="button" class="sub">사진 빼기</button>
+            </div>
             <button>보내기</button>
             <button type="button" class="sub" id="explain-reset" hidden>새 문제 시작</button>
         </form>
@@ -75,7 +85,13 @@
         <p class="desc">답을 고르면 바로 채점하고 해설을 보여줘요.</p>
         <form id="quiz-form">
             <label for="quiz-topic">단원이나 공부한 내용</label>
-            <textarea id="quiz-topic" rows="4" required placeholder="예: 중3 이차방정식"></textarea>
+            <textarea id="quiz-topic" rows="4" placeholder="예: 중3 이차방정식"></textarea>
+            <label for="quiz-photo">교과서나 필기 사진 (선택)</label>
+            <input id="quiz-photo" type="file" accept="image/*">
+            <div class="preview" id="quiz-preview" hidden>
+                <img alt="첨부한 사진">
+                <button type="button" class="sub">사진 빼기</button>
+            </div>
             <label for="quiz-count">문제 수</label>
             <select id="quiz-count">
                 <option value="3">3문제</option>
@@ -83,6 +99,7 @@
                 <option value="10">10문제</option>
             </select>
             <button>퀴즈 만들기</button>
+            <button type="button" class="sub" id="quiz-retry" hidden></button>
         </form>
         <div id="quiz-result"></div>
         <div id="quiz-score" class="card" role="status" hidden></div>
@@ -94,7 +111,13 @@
         <p class="desc">핵심 개념 → 접근 방향 → 풀이 첫 단계 순서로 힌트를 줘요. 정답은 알려주지 않아요.</p>
         <form id="hint-form">
             <label for="hint-problem">문제</label>
-            <textarea id="hint-problem" rows="4" required></textarea>
+            <textarea id="hint-problem" rows="4"></textarea>
+            <label for="hint-photo">사진 (선택)</label>
+            <input id="hint-photo" type="file" accept="image/*">
+            <div class="preview" id="hint-preview" hidden>
+                <img alt="첨부한 사진">
+                <button type="button" class="sub">사진 빼기</button>
+            </div>
             <button>첫 번째 힌트 보기</button>
         </form>
         <div id="hint-result"></div>
@@ -168,16 +191,98 @@
             }
         }
 
+        // 새로고침해도 남도록 이 브라우저에 저장한다.
+        function save(key, value) {
+            try {
+                localStorage.setItem(key, JSON.stringify(value));
+            } catch (error) {
+                console.warn('저장 공간이 부족해 기록을 저장하지 못했습니다.', error);
+            }
+        }
+
+        function load(key, defaultValue) {
+            try {
+                return JSON.parse(localStorage.getItem(key)) ?? defaultValue;
+            } catch (error) {
+                return defaultValue;
+            }
+        }
+
+        // 사진 칸을 준비한다. get()은 고른 사진(없으면 null)을 돌려준다.
+        function setupPhoto(name) {
+            const input = $(`${name}-photo`);
+            const preview = $(`${name}-preview`);
+            let photo = null;
+            let latest = 0; // 사진을 연달아 바꾸면 마지막 것만 쓴다.
+
+            function set(image) {
+                latest += 1;
+                photo = image;
+                input.value = '';
+                input.setCustomValidity('');
+                preview.hidden = !image;
+                if (image) preview.querySelector('img').src = image;
+            }
+
+            input.addEventListener('change', async () => {
+                if (!input.files.length) return set(null);
+                const mine = latest += 1;
+                input.setCustomValidity('사진을 준비하고 있어요. 잠시 후 다시 눌러주세요.'); // 그동안 보내기 막기
+                try {
+                    const image = await shrinkPhoto(input.files[0]);
+                    if (mine === latest) { set(image); setStatus(''); }
+                } catch (error) {
+                    if (mine !== latest) return;
+                    set(null);
+                    setStatus('사진을 읽지 못했습니다. JPG나 PNG 사진을 올려주세요.', true);
+                }
+            });
+            preview.querySelector('button').addEventListener('click', () => set(null));
+            return { get: () => photo, set };
+        }
+
+        // 휴대폰 사진은 너무 커서 긴 쪽을 1280px로 줄여 JPEG로 바꾼다.
+        async function shrinkPhoto(file) {
+            const bitmap = await createImageBitmap(file);
+            const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            const context = canvas.getContext('2d');
+            context.fillStyle = '#fff'; // 투명한 PNG의 배경이 검게 변하는 것 방지
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.8);
+        }
+
         document.querySelectorAll('#tabs button').forEach((b) => {
-            b.addEventListener('click', () => showTab(b.dataset.tab));
+            b.addEventListener('click', () => { showTab(b.dataset.tab); save('tab', b.dataset.tab); });
+        });
+
+        // Ctrl+Enter(맥은 Cmd+Enter)로 보내기
+        document.querySelectorAll('textarea').forEach((t) => {
+            t.addEventListener('keydown', (event) => {
+                const button = t.form.querySelector('button:not([type])');
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !button.disabled) {
+                    t.form.requestSubmit();
+                }
+            });
         });
 
         // ---------- 기능 1: 문제 해설 ----------
-        let messages = []; // 지금까지의 대화
+        const explainPhoto = setupPhoto('explain');
+        let messages = load('messages', []); // 지금까지의 대화
 
         function drawChat() {
             $('chat').replaceChildren();
-            messages.forEach((m) => addElement($('chat'), 'div', m.text, `message ${m.role}`));
+            messages.forEach((m) => {
+                const box = addElement($('chat'), 'div', m.text, `message ${m.role}`);
+                if (m.image) {
+                    const img = addElement(box, 'img');
+                    img.src = m.image;
+                    img.alt = '첨부한 사진';
+                }
+            });
             $('explain-label').textContent = messages.length ? '내 답변' : '모르는 문제';
             $('explain-reset').hidden = messages.length === 0;
         }
@@ -185,17 +290,21 @@
         $('explain-form').addEventListener('submit', async (event) => {
             event.preventDefault();
             const text = $('explain-input').value.trim();
-            if (!text) return setStatus('내용을 입력해주세요.', true);
+            const image = explainPhoto.get();
+            if (!text && !image) return setStatus('문제를 입력하거나 사진을 올려주세요.', true);
 
-            messages.push({ role: 'user', text });
+            messages.push({ role: 'user', text, image });
             $('explain-input').value = '';
+            explainPhoto.set(null);
             drawChat();
             const data = await callAI('/api/explain', { messages });
             if (data) {
                 messages.push({ role: 'ai', text: data.reply });
+                save('messages', messages);
             } else {
-                messages.pop(); // 실패하면 쓴 글을 입력칸에 되돌려준다.
+                messages.pop(); // 실패하면 쓴 글과 사진을 되돌려준다.
                 $('explain-input').value = text;
+                explainPhoto.set(image);
             }
             drawChat();
             $('explain-input').focus();
@@ -203,100 +312,172 @@
 
         $('explain-reset').addEventListener('click', () => {
             messages = [];
+            save('messages', messages);
             $('explain-input').value = '';
+            explainPhoto.set(null);
             setStatus('');
             drawChat();
         });
 
         // ---------- 기능 2: 퀴즈 ----------
+        const quizPhoto = setupPhoto('quiz');
+        let quiz = load('quiz', { questions: [], picks: [] }); // picks: 문제마다 고른 답
+        let wrongQuestions = load('wrongQuestions', []);       // 오답 노트
+
+        function startQuiz(questions) {
+            quiz = { questions, picks: questions.map(() => null) };
+            save('quiz', quiz);
+            drawQuiz();
+        }
+
         $('quiz-form').addEventListener('submit', async (event) => {
             event.preventDefault();
             const data = await callAI('/api/quiz', {
                 topic: $('quiz-topic').value,
+                image: quizPhoto.get(),
                 count: Number($('quiz-count').value),
             });
-            if (data) drawQuiz(data.questions);
+            if (data) startQuiz(data.questions);
         });
 
-        function drawQuiz(questions) {
-            let answered = 0;
-            let score = 0;
-            $('quiz-result').replaceChildren();
-            $('quiz-score').hidden = true;
+        $('quiz-retry').addEventListener('click', () => startQuiz([...wrongQuestions]));
 
+        function pickAnswer(number, picked) {
+            const question = quiz.questions[number];
+            quiz.picks[number] = picked;
+            save('quiz', quiz);
+
+            // 틀리면 오답 노트에 넣고, 맞히면 뺀다.
+            wrongQuestions = wrongQuestions.filter((q) => q.question !== question.question);
+            if (picked !== question.answer) wrongQuestions.push(question);
+            save('wrongQuestions', wrongQuestions);
+            drawQuiz();
+        }
+
+        function drawQuiz() {
+            const { questions, picks } = quiz;
+            $('quiz-result').replaceChildren();
             questions.forEach((q, number) => {
+                const picked = picks[number];
                 const box = addElement($('quiz-result'), 'div', '', 'question');
                 addElement(box, 'p', `${number + 1}. [${q.level}] ${q.question}`);
-                const choices = q.choices.map((text, i) => addElement(box, 'button', `${i + 1}) ${text}`, 'choice'));
-
-                choices.forEach((button, picked) => button.addEventListener('click', () => {
-                    const isCorrect = picked === q.answer;
-                    choices.forEach((c) => { c.disabled = true; });
-                    choices[q.answer].classList.add('correct');
-                    if (!isCorrect) button.classList.add('wrong');
-                    const result = isCorrect ? '⭕ 정답!' : `❌ 오답. 정답은 ${q.answer + 1}번`;
-                    addElement(box, 'div', `${result}\n${q.explanation}`, 'card').setAttribute('role', 'status');
-
-                    answered += 1;
-                    if (isCorrect) score += 1;
-                    if (answered === questions.length) {
-                        $('quiz-score').textContent = `다 풀었어요! ${questions.length}문제 중 ${score}문제를 맞혔습니다.`;
-                        $('quiz-score').hidden = false;
-                    }
-                }));
+                q.choices.forEach((text, i) => {
+                    const button = addElement(box, 'button', `${i + 1}) ${text}`, 'choice');
+                    button.addEventListener('click', () => pickAnswer(number, i));
+                    if (picked === null) return;
+                    button.disabled = true;
+                    if (i === q.answer) button.classList.add('correct');
+                    else if (i === picked) button.classList.add('wrong');
+                });
+                if (picked !== null) {
+                    const result = picked === q.answer ? '⭕ 정답!' : `❌ 오답. 정답은 ${q.answer + 1}번`;
+                    addElement(box, 'div', `${result}\n${q.explanation}`, 'card');
+                }
             });
+
+            const score = questions.filter((q, i) => picks[i] === q.answer).length;
+            $('quiz-score').hidden = !questions.length || picks.includes(null);
+            $('quiz-score').textContent = `다 풀었어요! ${questions.length}문제 중 ${score}문제를 맞혔습니다.`;
+            $('quiz-retry').hidden = !wrongQuestions.length;
+            $('quiz-retry').textContent = `틀린 문제 다시 풀기 (${wrongQuestions.length})`;
         }
 
         // ---------- 기능 4: 단계별 힌트 ----------
-        let hintProblem = '';
-        let hints = []; // 지금까지 받은 힌트
+        const hintPhoto = setupPhoto('hint');
+        let hintState = load('hint', { problem: '', image: null, hints: [], isLast: true });
 
-        async function getHint(problem, previousHints) {
-            const data = await callAI('/api/hint', { problem, hints: previousHints });
+        async function getHint(problem, image, previousHints) {
+            const data = await callAI('/api/hint', { problem, image, hints: previousHints });
             if (!data) return;
-            hintProblem = problem;
-            hints = [...previousHints, data.hint];
+            hintState = { problem, image, hints: [...previousHints, data.hint], isLast: data.is_last };
+            save('hint', hintState);
+            drawHints();
+        }
+
+        function drawHints() {
             $('hint-result').replaceChildren();
-            hints.forEach((h, i) => addElement($('hint-result'), 'div', `💡 ${i + 1}단계 힌트\n${h}`, 'card'));
-            $('hint-more').hidden = data.is_last;
+            hintState.hints.forEach((h, i) => {
+                addElement($('hint-result'), 'div', `💡 ${i + 1}단계 힌트\n${h}`, 'card');
+            });
+            $('hint-more').hidden = hintState.isLast;
         }
 
         $('hint-form').addEventListener('submit', (event) => {
             event.preventDefault();
-            getHint($('hint-problem').value, []);
+            getHint($('hint-problem').value, hintPhoto.get(), []);
         });
-        $('hint-more').addEventListener('click', () => getHint(hintProblem, hints));
+        $('hint-more').addEventListener('click', () => {
+            getHint(hintState.problem, hintState.image, hintState.hints);
+        });
 
         // ---------- 기능 3: 공부 계획 ----------
+        let plan = load('plan', null);
+
         $('method-form').addEventListener('submit', async (event) => {
             event.preventDefault();
+            const subject = $('method-subject').value;
+            const examDate = $('method-date').value;
             const data = await callAI('/api/method', {
-                subject: $('method-subject').value,
-                exam_date: $('method-date').value,
+                subject,
+                exam_date: examDate,
                 hours: Number($('method-hours').value),
                 concern: $('method-concern').value,
             });
             if (!data) return;
+            plan = { ...data, subject, examDate };
+            save('plan', plan);
+            drawPlan();
+        });
 
+        function getDday(examDate) {
+            const today = new Date().setHours(0, 0, 0, 0);
+            const days = Math.round((new Date(`${examDate}T00:00`) - today) / 86400000);
+            if (days > 0) return `시험까지 D-${days}`;
+            return days === 0 ? '오늘이 시험이에요!' : '시험이 끝났어요';
+        }
+
+        function drawPlan() {
+            if (!plan) return;
             const result = $('method-result');
             result.replaceChildren();
-            addElement(result, 'div', `📅 시험까지 D-${data.days_left}\n${data.diagnosis}`, 'card');
+            addElement(result, 'div', `📅 ${plan.subject} · ${getDday(plan.examDate)}\n${plan.diagnosis}`, 'card');
             addElement(result, 'h3', '추천 공부법');
             const list = addElement(result, 'ul');
-            data.methods.forEach((m) => addElement(list, 'li', m));
-            addElement(result, 'h3', '계획표');
+            plan.methods.forEach((m) => addElement(list, 'li', m));
+
+            const title = addElement(result, 'h3');
             const table = addElement(result, 'table');
             const head = addElement(table, 'tr');
-            addElement(head, 'th', '기간');
-            addElement(head, 'th', '할 일');
-            data.plan.forEach((row) => {
-                const tr = addElement(table, 'tr');
+            ['완료', '기간', '할 일'].forEach((text) => addElement(head, 'th', text));
+            const drawProgress = () => {
+                title.textContent = `계획표 (${plan.plan.filter((row) => row.done).length}/${plan.plan.length} 완료)`;
+            };
+            plan.plan.forEach((row) => {
+                const tr = addElement(table, 'tr', '', row.done ? 'done' : '');
+                const check = addElement(addElement(tr, 'td'), 'input');
+                check.type = 'checkbox';
+                check.checked = Boolean(row.done);
+                check.setAttribute('aria-label', `${row.period} 완료`);
+                check.addEventListener('change', () => {
+                    row.done = check.checked;
+                    tr.className = row.done ? 'done' : '';
+                    save('plan', plan);
+                    drawProgress();
+                });
                 addElement(tr, 'td', row.period);
                 addElement(tr, 'td', row.task);
             });
-        });
+            drawProgress();
+        }
 
-        showTab('explain');
+        // ---------- 시작: 저장된 기록 보여주기 ----------
+        $('hint-problem').value = hintState.problem;
+        hintPhoto.set(hintState.image);
+        drawChat();
+        drawQuiz();
+        drawHints();
+        drawPlan();
+        showTab(load('tab', 'explain'));
     </script>
 </body>
 </html>

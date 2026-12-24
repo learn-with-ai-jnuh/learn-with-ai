@@ -4,7 +4,7 @@ load_dotenv()  # .env의 API 키를 읽는다. 아래 import보다 먼저 실행
 
 from flask import Flask, jsonify, render_template
 
-from ai import ServiceError, ask_ai, get_data, get_text, make_step
+from ai import ServiceError, ask_ai, get_data, get_text, get_text_and_image, make_step
 from hint import hint_bp
 from quiz import quiz_bp
 from study_method import method_bp
@@ -42,7 +42,11 @@ def explain():
     for message in messages:
         if not isinstance(message, dict):
             raise ServiceError("잘못된 요청입니다.", 400)
-        steps.append(make_step(message.get("role") == "user", get_text(message, "text")))
+        if message.get("role") == "user":
+            text, image = get_text_and_image(message, "text", "내용을 입력해주세요.")
+            steps.append(make_step(True, text, image))
+        else:
+            steps.append(make_step(False, get_text(message, "text")))
 
     return jsonify({"reply": ask_ai(steps, TUTOR_ROLE)})
 

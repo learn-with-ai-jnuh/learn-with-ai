@@ -69,7 +69,7 @@ def method():
     result = ask_ai(prompt, METHOD_ROLE, PLAN_SCHEMA)
     if not is_valid(result):
         raise ServiceError("계획이 잘못 만들어졌습니다. 다시 시도해주세요.", 502)
-    return jsonify({**result, "days_left": days_left})
+    return jsonify(result)
 
 
 def is_valid(result):

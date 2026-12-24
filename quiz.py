@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify
 
-from ai import ServiceError, ask_ai, get_data, get_text
+from ai import ServiceError, ask_ai, get_data, get_text_and_image, make_step
 
 quiz_bp = Blueprint("quiz", __name__)
 
@@ -38,7 +38,7 @@ QUIZ_SCHEMA = {
 @quiz_bp.route("/api/quiz", methods=["POST"])
 def quiz():
     data = get_data()
-    topic = get_text(data, "topic", "퀴즈로 만들 내용이나 단원을 입력해주세요.")
+    topic, image = get_text_and_image(data, "topic", "단원이나 내용을 입력하거나 사진을 올려주세요.")
     count = data.get("count")
     if count not in (3, 5, 10):
         raise ServiceError("문제 수를 올바르게 선택해주세요.", 400)
@@ -50,7 +50,7 @@ def quiz():
 - 해설에는 왜 그게 정답인지 써줘.
 
 내용(또는 단원): {topic}"""
-    result = ask_ai(prompt, QUIZ_ROLE, QUIZ_SCHEMA)
+    result = ask_ai([make_step(True, prompt, image)], QUIZ_ROLE, QUIZ_SCHEMA)
     if not is_valid(result):
         raise ServiceError("퀴즈가 잘못 만들어졌습니다. 다시 시도해주세요.", 502)
     return jsonify(result)
