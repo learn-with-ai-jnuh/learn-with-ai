@@ -40,6 +40,21 @@ def get_text(data, key, message="내용을 입력해주세요."):
     return value.strip()
 
 
+def get_text_and_image(data, key, message):
+    """글자와 사진을 꺼낸다. 둘 중 하나만 있어도 된다. 사진이 없으면 image는 None."""
+    image = data.get("image")
+    if not image:
+        return get_text(data, key, message), None
+
+    # 화면이 사진을 항상 JPEG로 줄여서 보내준다.
+    prefix = "data:image/jpeg;base64,"
+    if not isinstance(image, str) or not image.startswith(prefix):
+        raise ServiceError("사진을 읽지 못했습니다. 다른 사진을 올려주세요.", 400)
+    text = data.get(key)
+    has_text = isinstance(text, str) and text.strip()
+    return text.strip() if has_text else "(첨부한 사진을 봐줘)", image.removeprefix(prefix)
+
+
 def ask_ai(content, role="", schema=None):
     """AI에게 물어보고 답변을 돌려준다.
 
@@ -85,9 +100,9 @@ def ask_ai(content, role="", schema=None):
         raise ServiceError("AI 답변을 읽지 못했습니다. 다시 시도해주세요.", 502) from error
 
 
-def make_step(is_user, text):
-    """대화 한 마디를 AI가 이해하는 모양으로 바꾼다."""
-    return {
-        "type": "user_input" if is_user else "model_output",
-        "content": [{"type": "text", "text": text}],
-    }
+def make_step(is_user, text, image=None):
+    """대화 한 마디(글자와 사진)를 AI가 이해하는 모양으로 바꾼다."""
+    content = [{"type": "text", "text": text}]
+    if image:
+        content.append({"type": "image", "data": image, "mime_type": "image/jpeg"})
+    return {"type": "user_input" if is_user else "model_output", "content": content}

@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify
 
-from ai import ServiceError, ask_ai, get_data, get_text
+from ai import ServiceError, ask_ai, get_data, get_text_and_image, make_step
 
 hint_bp = Blueprint("hint", __name__)
 
@@ -18,7 +18,7 @@ HINT_LEVELS = [
 @hint_bp.route("/api/hint", methods=["POST"])
 def hint():
     data = get_data()
-    problem = get_text(data, "problem", "문제를 입력해주세요.")
+    problem, image = get_text_and_image(data, "problem", "문제를 입력하거나 사진을 올려주세요.")
     hints = data.get("hints", [])  # 지금까지 받은 힌트들
     if not isinstance(hints, list) or not all(isinstance(h, str) for h in hints):
         raise ServiceError("잘못된 요청입니다.", 400)
@@ -34,4 +34,5 @@ def hint():
 
 이번에는 {level}단계 힌트를 줘. {HINT_LEVELS[level - 1]}
 이미 준 힌트를 반복하지 말고 3문장 이내로 써줘."""
-    return jsonify({"hint": ask_ai(prompt, HINT_ROLE), "is_last": level == len(HINT_LEVELS)})
+    reply = ask_ai([make_step(True, prompt, image)], HINT_ROLE)
+    return jsonify({"hint": reply, "is_last": level == len(HINT_LEVELS)})
