@@ -173,7 +173,7 @@
             // 답변을 기다리는 동안 다른 요청이나 탭 이동을 막는다.
             const buttons = [...document.querySelectorAll('button:not(:disabled)')];
             buttons.forEach((b) => { b.disabled = true; });
-            setStatus('AI가 생각하고 있습니다... 잠시만 기다려주세요.');
+            setStatus('AI가 생각하고 있습니다... 길면 1~2분 걸릴 수 있어요.');
             try {
                 const response = await fetch(url, {
                     method: 'POST',

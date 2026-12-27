@@ -8,10 +8,11 @@ from google import genai
 
 logger = logging.getLogger(__name__)
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-carbon")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 
-# 답변이 60초 안에 안 오면 한 번만 더 해보고 멈춘다. (없으면 화면이 끝없이 기다림)
-HTTP_OPTIONS = {"timeout": 60_000, "retry_options": {"attempts": 2}}
+# 답변이 3분 안에 안 오면 멈춘다. (없으면 화면이 끝없이 기다림)
+# 자동 재시도는 무료 사용 횟수를 더 쓰기 때문에 하지 않는다.
+HTTP_OPTIONS = {"timeout": 180_000, "retry_options": {"attempts": 1}}
 
 # AI 호출이 실패한 이유별 안내
 ERROR_MESSAGES = {
@@ -91,6 +92,7 @@ def ask_ai(content, role="", schema=None):
             input=content,
             system_instruction=f"{role}\n{COMMON_RULE}".strip(),
             store=False,
+            generation_config={"thinking_level": "low"},  # 오래 생각하지 않고 빨리 답하게 한다.
             **options,
         )
         reply = interaction.output_text
