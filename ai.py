@@ -10,6 +10,17 @@ logger = logging.getLogger(__name__)
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-carbon")
 
+# 답변이 60초 안에 안 오면 한 번만 더 해보고 멈춘다. (없으면 화면이 끝없이 기다림)
+HTTP_OPTIONS = {"timeout": 60_000, "retry_options": {"attempts": 2}}
+
+# AI 호출이 실패한 이유별 안내
+ERROR_MESSAGES = {
+    400: "AI가 요청을 거절했습니다. API 키와 모델 이름을 확인해주세요.",
+    401: "API 키가 올바르지 않습니다. .env 파일을 확인해주세요.",
+    403: "이 API 키로는 AI를 쓸 수 없습니다. 키 설정을 확인해주세요.",
+    404: f"AI 모델({MODEL})을 찾을 수 없습니다. GEMINI_MODEL을 확인해주세요.",
+    429: f"AI 사용 한도를 넘었습니다. 잠시 후 다시 시도하거나, {MODEL}이 무료로 쓸 수 있는 모델인지 확인해주세요.",
+}
 
 # 화면이 글자를 그대로 보여주기 때문에 마크다운/수식 기호를 쓰지 않게 한다.
 COMMON_RULE = "중고등학생이 이해하기 쉬운 한국어로 써줘. 마크다운 기호나 LaTeX 없이 일반 텍스트로만 써줘."
@@ -74,7 +85,7 @@ def ask_ai(content, role="", schema=None):
         }
 
     try:
-        client = genai.Client()
+        client = genai.Client(http_options=HTTP_OPTIONS)
         interaction = client.interactions.create(
             model=MODEL,
             input=content,
@@ -86,7 +97,14 @@ def ask_ai(content, role="", schema=None):
     except Exception as error:
         # 자세한 원인은 서버 터미널에만 출력한다.
         logger.exception("AI 호출 실패")
-        raise ServiceError("AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.", 502) from error
+        if "Timeout" in type(error).__name__:
+            message = "AI 답변이 너무 오래 걸려서 멈췄습니다. 다시 시도해주세요."
+        else:
+            message = ERROR_MESSAGES.get(
+                getattr(error, "status_code", None),
+                "AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.",
+            )
+        raise ServiceError(message, 502) from error
 
     if not reply:
         raise ServiceError("AI가 빈 답변을 보냈습니다. 다시 시도해주세요.", 502)
