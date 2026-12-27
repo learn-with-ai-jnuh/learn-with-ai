@@ -23,10 +23,11 @@ QUIZ_SCHEMA = {
                         "minItems": 4,
                         "maxItems": 4,
                     },
-                    "answer": {"type": "integer", "description": "정답 보기의 위치. 첫 번째가 0"},
+                    # 풀이를 먼저 쓰게 해야 정답 표시가 덜 틀린다.
                     "explanation": {"type": "string"},
+                    "answer": {"type": "integer", "description": "해설의 답과 같은 보기의 위치. 첫 번째가 0"},
                 },
-                "required": ["level", "question", "choices", "answer", "explanation"],
+                "required": ["level", "question", "choices", "explanation", "answer"],
             },
         }
     },
@@ -47,7 +48,8 @@ def quiz():
 - 난이도는 하, 중, 상을 골고루 섞고 쉬운 문제부터 내줘.
 - 보기는 4개, 정답은 1개. 정답 위치는 골고루 섞어줘.
 - 보기 앞에 번호를 붙이지 마.
-- 해설에는 왜 그게 정답인지 써줘.
+- 그림이나 그래프를 봐야 풀 수 있는 문제는 내지 마.
+- 해설에는 왜 그게 정답인지 써줘. "보기 1번"처럼 번호로 가리키지 말고 내용으로 써줘.
 
 내용(또는 단원): {topic}"""
     result = ask_ai([make_step(True, prompt, image)], QUIZ_ROLE, QUIZ_SCHEMA)
